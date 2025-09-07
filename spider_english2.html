@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spider-English: La Aventura de las Palabras</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap');
+        body {
+            font-family: 'Comic Neue', sans-serif;
+            background-image: linear-gradient(135deg, #FF6B6B 0%, #FFE66D 100%);
+            min-height: 100vh;
+        }
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 4px;
+        }
+        .grid-cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.25rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            color: #2D3748;
+            background-color: rgba(255, 255, 255, 0.7);
+            border-radius: 8px;
+            transition: transform 0.1s ease-in-out, background-color 0.2s;
+            cursor: pointer;
+            user-select: none;
+        }
+        .grid-cell.selected {
+            background-color: #63B3ED;
+            color: white;
+            transform: scale(1.1);
+        }
+        .grid-cell.found {
+            background-color: #38A169;
+            color: white;
+        }
+        .word-item {
+            display: inline-block;
+            margin: 4px;
+            padding: 8px 12px;
+            background-color: #F7FAFC;
+            border-radius: 9999px;
+            font-weight: bold;
+            color: #4A5568;
+            transition: background-color 0.3s, color 0.3s;
+        }
+        .word-item.found {
+            background-color: #2D3748;
+            color: #38A169;
+            text-decoration: line-through;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4">
+
+    <div class="bg-white bg-opacity-90 p-8 rounded-2xl shadow-2xl max-w-2xl w-full text-center my-8">
+        <h1 class="text-4xl md:text-5xl font-extrabold text-blue-800 mb-2">Spider-English</h1>
+        <h2 class="text-xl md:text-2xl text-blue-600 mb-6">La Aventura de las Palabras</h2>
+        
+        <div class="flex justify-between items-center mb-6">
+            <div class="bg-yellow-400 text-yellow-800 font-bold py-2 px-4 rounded-full shadow-md">
+                Puntos: <span id="score">0</span>
+            </div>
+            <div class="bg-blue-600 text-white font-bold py-2 px-4 rounded-full shadow-md">
+                Nivel: <span id="level">1</span>
+            </div>
+        </div>
+
+        <div id="game-board" class="grid-container w-full aspect-square bg-gray-200 p-2 rounded-lg shadow-inner"></div>
+
+        <div id="status-message" class="mt-6 text-xl font-semibold text-gray-700 h-8"></div>
+        
+        <div id="word-list-container" class="mt-4 p-4 bg-gray-100 rounded-lg shadow-inner flex flex-wrap justify-center">
+            <!-- Las palabras se insertarán aquí dinámicamente -->
+        </div>
+
+        <div class="mt-8 flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-4">
+            <button id="next-level-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transition-all transform hover:scale-105" style="display: none;">
+                Siguiente Nivel
+            </button>
+            <button id="hint-btn" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 px-6 rounded-full shadow-lg transition-all transform hover:scale-105">
+                Pista
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const gameBoard = document.getElementById('game-board');
+        const scoreElement = document.getElementById('score');
+        const levelElement = document.getElementById('level');
+        const statusMessage = document.getElementById('status-message');
+        const nextLevelBtn = document.getElementById('next-level-btn');
+        const hintBtn = document.getElementById('hint-btn');
+        const wordListContainer = document.getElementById('word-list-container');
+
+        const GRID_SIZE = 10;
+        let score = 0;
+        let currentLevel = 0;
+        let isSelecting = false;
+        let selectedCells = [];
+        let foundWords = [];
+        
+        // Define las palabras para cada nivel
+        const levels = [
+            {
+                words: ['web', 'hero', 'run', 'fly', 'suit'],
+                minWordLength: 3,
+                maxWordLength: 5,
+                theme: '¡Rescata la ciudad con Spiderman!',
+                image: 'https://placehold.co/150x150/1C4587/FFFFFF?text=Spiderman'
+            },
+            {
+                words: ['friend', 'spider', 'jump', 'lion', 'happy', 'king'],
+                minWordLength: 4,
+                maxWordLength: 6,
+                theme: '¡Viaja a la selva africana!',
+                image: 'https://placehold.co/150x150/A04523/FFFFFF?text=Simba'
+            },
+            {
+                words: ['superhero', 'city', 'jungle', 'savannah', 'adventure'],
+                minWordLength: 5,
+                maxWordLength: 9,
+                theme: '¡El desafío final de vocabulario!',
+                image: 'https://placehold.co/150x150/66432A/FFFFFF?text=Pumbaa'
+            }
+        ];
+
+        // Función para generar una letra aleatoria
+        const getRandomLetter = () => {
+            return String.fromCharCode(65 + Math.floor(Math.random() * 26));
+        };
+
+        // Función para generar la cuadrícula del juego y la lista de palabras
+        const generateBoard = () => {
+            gameBoard.innerHTML = '';
+            wordListContainer.innerHTML = '';
+            const words = levels[currentLevel].words;
+            const grid = Array(GRID_SIZE).fill(null).map(() => Array(GRID_SIZE).fill(null));
+
+            // Coloca las palabras en la cuadrícula
+            words.forEach(word => {
+                let placed = false;
+                while (!placed) {
+                    const direction = Math.random() < 0.5 ? 'horizontal' : 'vertical';
+                    const startRow = Math.floor(Math.random() * GRID_SIZE);
+                    const startCol = Math.floor(Math.random() * GRID_SIZE);
+
+                    let isValid = true;
+                    if (direction === 'horizontal') {
+                        if (startCol + word.length > GRID_SIZE) {
+                            isValid = false;
+                        } else {
+                            for (let i = 0; i < word.length; i++) {
+                                const cell = grid[startRow][startCol + i];
+                                if (cell && cell !== word[i].toUpperCase()) {
+                                    isValid = false;
+                                    break;
+                                }
+                            }
+                        }
+                    } else { // vertical
+                        if (startRow + word.length > GRID_SIZE) {
+                            isValid = false;
+                        } else {
+                            for (let i = 0; i < word.length; i++) {
+                                const cell = grid[startRow + i][startCol];
+                                if (cell && cell !== word[i].toUpperCase()) {
+                                    isValid = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (isValid) {
+                        if (direction === 'horizontal') {
+                            for (let i = 0; i < word.length; i++) {
+                                grid[startRow][startCol + i] = word[i].toUpperCase();
+                            }
+                        } else { // vertical
+                            for (let i = 0; i < word.length; i++) {
+                                grid[startRow + i][startCol] = word[i].toUpperCase();
+                            }
+                        }
+                        placed = true;
+                    }
+                }
+            });
+
+            // Rellena los espacios vacíos con letras aleatorias
+            for (let i = 0; i < GRID_SIZE; i++) {
+                for (let j = 0; j < GRID_SIZE; j++) {
+                    if (!grid[i][j]) {
+                        grid[i][j] = getRandomLetter();
+                    }
+                }
+            }
+
+            // Renderiza la cuadrícula en el DOM
+            grid.forEach((row, rowIndex) => {
+                row.forEach((letter, colIndex) => {
+                    const cell = document.createElement('div');
+                    cell.classList.add('grid-cell');
+                    cell.dataset.row = rowIndex;
+                    cell.dataset.col = colIndex;
+                    cell.textContent = letter;
+                    gameBoard.appendChild(cell);
+                });
+            });
+
+            // Renderiza la lista de palabras
+            words.forEach(word => {
+                const wordItem = document.createElement('span');
+                wordItem.classList.add('word-item');
+                wordItem.textContent = word;
+                wordListContainer.appendChild(wordItem);
+            });
+        };
+
+        // Función para verificar la palabra encontrada
+        const checkWord = () => {
+            const word = selectedCells.map(cell => cell.textContent).join('');
+            const originalWord = word.toLowerCase();
+
+            if (levels[currentLevel].words.includes(originalWord) && !foundWords.includes(originalWord)) {
+                foundWords.push(originalWord);
+                selectedCells.forEach(cell => cell.classList.add('found'));
+                // Marcar la palabra como encontrada en la lista
+                document.querySelectorAll('.word-item').forEach(item => {
+                    if (item.textContent.toLowerCase() === originalWord) {
+                        item.classList.add('found');
+                    }
+                });
+                
+                score += 10;
+                scoreElement.textContent = score;
+                statusMessage.textContent = `¡Excelente! ¡Encontraste "${originalWord}"!`;
+                if (foundWords.length === levels[currentLevel].words.length) {
+                    statusMessage.textContent = `¡Misión cumplida! ¡Nivel ${currentLevel + 1} completado!`;
+                    nextLevelBtn.style.display = 'block';
+                    hintBtn.style.display = 'none';
+                }
+            } else {
+                statusMessage.textContent = `¡Inténtalo de nuevo! La palabra no es correcta.`;
+            }
+            
+            // Limpia la selección
+            setTimeout(() => {
+                selectedCells.forEach(cell => cell.classList.remove('selected'));
+                selectedCells = [];
+                isSelecting = false;
+            }, 500);
+        };
+
+        // Eventos del juego
+        const handleCellEvents = (event) => {
+            const target = event.target.closest('.grid-cell');
+            if (!target) return;
+
+            if (event.type === 'mousedown' || event.type === 'touchstart') {
+                isSelecting = true;
+                selectedCells = [target];
+                target.classList.add('selected');
+            } else if (event.type === 'mouseup' || event.type === 'touchend') {
+                if (isSelecting) {
+                    isSelecting = false;
+                    checkWord();
+                }
+            } else if (event.type === 'mousemove' || event.type === 'touchmove') {
+                if (isSelecting) {
+                    const lastCell = selectedCells[selectedCells.length - 1];
+                    if (target !== lastCell) {
+                        const rowDiff = Math.abs(parseInt(target.dataset.row) - parseInt(lastCell.dataset.row));
+                        const colDiff = Math.abs(parseInt(target.dataset.col) - parseInt(lastCell.dataset.col));
+                        
+                        // Permite selecciones horizontales y verticales
+                        if ((rowDiff === 0 && colDiff === 1) || (colDiff === 0 && rowDiff === 1)) {
+                             if (!selectedCells.includes(target) && !target.classList.contains('found')) {
+                                selectedCells.push(target);
+                                target.classList.add('selected');
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        gameBoard.addEventListener('mousedown', handleCellEvents);
+        gameBoard.addEventListener('mouseup', handleCellEvents);
+        gameBoard.addEventListener('mousemove', handleCellEvents);
+        gameBoard.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            handleCellEvents(e.touches[0]);
+        });
+        gameBoard.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            handleCellEvents(e.touches[0]);
+        });
+        gameBoard.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            handleCellEvents(e.touches[0]);
+        });
+
+        // Función para cambiar al siguiente nivel
+        nextLevelBtn.addEventListener('click', () => {
+            if (currentLevel < levels.length - 1) {
+                currentLevel++;
+                levelElement.textContent = currentLevel + 1;
+                foundWords = [];
+                statusMessage.textContent = levels[currentLevel].theme;
+                generateBoard();
+                nextLevelBtn.style.display = 'none';
+                hintBtn.style.display = 'block';
+            } else {
+                statusMessage.textContent = '¡Felicidades, has completado todas las misiones!';
+                nextLevelBtn.style.display = 'none';
+                hintBtn.style.display = 'none';
+            }
+        });
+
+        // Función para dar una pista
+        hintBtn.addEventListener('click', () => {
+            const remainingWords = levels[currentLevel].words.filter(word => !foundWords.includes(word));
+            if (remainingWords.length > 0) {
+                const wordToHint = remainingWords[Math.floor(Math.random() * remainingWords.length)];
+                
+                const cells = document.querySelectorAll('.grid-cell');
+                
+                // Encuentra la primera letra de la palabra en la cuadrícula y la resalta
+                for (const cell of cells) {
+                    if (cell.textContent.toLowerCase() === wordToHint[0] && !cell.classList.contains('found')) {
+                        cell.classList.add('selected');
+                        statusMessage.textContent = `Pista: La palabra empieza con la letra "${wordToHint[0].toUpperCase()}"`;
+                        setTimeout(() => cell.classList.remove('selected'), 1000);
+                        return;
+                    }
+                }
+            } else {
+                statusMessage.textContent = '¡Ya encontraste todas las palabras! ¡Juega el siguiente nivel!';
+            }
+        });
+        
+        // Iniciar el juego
+        statusMessage.textContent = levels[currentLevel].theme;
+        generateBoard();
+    </script>
+</body>
+</html>
